@@ -35,7 +35,9 @@ _MOCKED_MODULE_KEYS = [
     "coda.controller.trainer",
     "coda.controller",
 ]
+_MISSING = object()
 _ORIGINAL_SYS_MODULES = {}
+_ORIGINAL_PARENT_ATTRS = []
 
 RolloutSampler = None
 StalenessGuard = None
@@ -56,9 +58,15 @@ def setup_module(module):
     global _DSConfigView, create_strategy, Trainer
     global Trajectory, TrajectoryGroup, TrajectoryStatus, TrajQueue
 
+    _ORIGINAL_SYS_MODULES.clear()
+    _ORIGINAL_PARENT_ATTRS.clear()
     for key in _MOCKED_MODULE_KEYS:
-        if key in sys.modules:
-            _ORIGINAL_SYS_MODULES[key] = sys.modules[key]
+        _ORIGINAL_SYS_MODULES[key] = sys.modules.get(key, _MISSING)
+        parent_name, _, attr = key.rpartition(".")
+        if parent_name:
+            parent = sys.modules.get(parent_name)
+            if parent is not None:
+                _ORIGINAL_PARENT_ATTRS.append((parent, attr, getattr(parent, attr, _MISSING)))
 
     sys.modules["ray"] = MagicMock()
     sys.modules["ray"].is_initialized = lambda: True
@@ -122,12 +130,20 @@ def setup_module(module):
 
 
 def teardown_module(module):
-    """Restore sys.modules so mocks never leak to other test modules."""
-    for key in _MOCKED_MODULE_KEYS:
-        if key in _ORIGINAL_SYS_MODULES:
-            sys.modules[key] = _ORIGINAL_SYS_MODULES[key]
-        else:
+    """Restore sys.modules and parent package attributes so mocks never leak to other test modules."""
+    for key, original in _ORIGINAL_SYS_MODULES.items():
+        if original is _MISSING:
             sys.modules.pop(key, None)
+        else:
+            sys.modules[key] = original
+    for parent, attr, original in _ORIGINAL_PARENT_ATTRS:
+        if original is _MISSING:
+            if hasattr(parent, attr):
+                delattr(parent, attr)
+        else:
+            setattr(parent, attr, original)
+    _ORIGINAL_SYS_MODULES.clear()
+    _ORIGINAL_PARENT_ATTRS.clear()
 
 
 def _make_config(
