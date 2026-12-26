@@ -15,7 +15,9 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 from omegaconf import OmegaConf
 
+_MISSING = object()
 _ORIGINAL_SYS_MODULES: dict[str, object] = {}
+_ORIGINAL_PARENT_ATTRS: list[tuple[object, str, object]] = []
 
 RolloutSampler = None
 Trajectory = None
@@ -62,8 +64,15 @@ def setup_module(module):
         "coda.controller.trainer",
         "coda.controller",
     ]
+    _ORIGINAL_SYS_MODULES.clear()
+    _ORIGINAL_PARENT_ATTRS.clear()
     for name in stub_names:
-        _ORIGINAL_SYS_MODULES[name] = sys.modules.get(name)
+        _ORIGINAL_SYS_MODULES[name] = sys.modules.get(name, _MISSING)
+        parent_name, _, attr = name.rpartition(".")
+        if parent_name:
+            parent = sys.modules.get(parent_name)
+            if parent is not None:
+                _ORIGINAL_PARENT_ATTRS.append((parent, attr, getattr(parent, attr, _MISSING)))
 
     ray_stub = _stub("ray")
     ray_stub.get = lambda refs: list(refs) if isinstance(refs, (list, tuple)) else refs
@@ -158,10 +167,18 @@ def setup_module(module):
 
 def teardown_module(module):
     for name, original in _ORIGINAL_SYS_MODULES.items():
-        if original is None:
+        if original is _MISSING:
             sys.modules.pop(name, None)
         else:
             sys.modules[name] = original
+    for parent, attr, original in _ORIGINAL_PARENT_ATTRS:
+        if original is _MISSING:
+            if hasattr(parent, attr):
+                delattr(parent, attr)
+        else:
+            setattr(parent, attr, original)
+    _ORIGINAL_SYS_MODULES.clear()
+    _ORIGINAL_PARENT_ATTRS.clear()
 
 
 def _make_sampler_config():
