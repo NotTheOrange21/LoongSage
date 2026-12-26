@@ -24,7 +24,7 @@ python -m coda.controller.trainer --config-name qwen3_30b_a3b/dapo_h20_1node \
 | `fully_async.stale_steps` | `0` | 跨度上限，单位是权重版本（每个训练 step 更新一次）；同时决定流水线容量。三种内置策略都会使用该值。 | <font color="red">**必须是 `>= 0` 的整数**</font>，启动时校验，小数会报错。 |
 | `colocate` | `true` | rollout 与 trainer 是否复用同一组 GPU。 | 全异步必须设置为 `false`，因此集群需要同时容纳 trainer GPU 与 rollout GPU。 |
 | `run_mode` | `default` | 运行入口模式。 | 全异步仅支持 `default`，不支持 `train-only` 或 `rollout-only`。 |
-| `data_sources` | `[${data_source}]` | 实际参与运行的数据源列表。 | 当前全异步仅支持一个数据源。 |
+| `data_sources` | `[${data_source}]` | 实际参与运行的数据源列表。 | 支持多数据源（可各自配置 agent/reward/sandbox）；每个数据源维护独立的 `StalenessGuard` 与窗口策略（`capacity = B_i * (1 + stale_steps)`），每个 step 按各自的 `B_i = data_sources[i].num_prompts_per_step` 取出对应数量。 |
 | `data_source.num_prompts_per_step` | `64` | 每个训练 step 计划消费的 prompt group 数量 `B`，也是滑动窗口的基准批量。每个 group 包含 `N` 条 trajectory。 | `B × N` 必须能被 `M` 整除，否则会报错。 |
 | `trainer.mini_batch_size` | `64` | 每次 optimizer step 消费的 trajectory 数。trainer 每个 step 从 `StalenessGuard` 取出全部 `B` 个 group，只发起一次训练，由 worker 切成 `(B × N) / M` 个 mini-batch，和同步模式一致。 | `(B × N) % M == 0`（启动时校验）。 |
 | `trainer.num_nodes`、`trainer.num_gpus_per_node` | `1`、`8` | 定义常驻的训练 GPU 池。 | 训练 GPU 总数为两者的乘积，且不与 rollout 复用。 |
